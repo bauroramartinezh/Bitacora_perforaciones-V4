@@ -46,6 +46,12 @@ details.proj{background:var(--panel);border:1px solid var(--line);border-radius:
 details.proj summary{cursor:pointer;padding:12px 14px;display:flex;justify-content:space-between;gap:10px;align-items:center;list-style:none}
 details.proj summary::-webkit-details-marker{display:none}
 details.proj summary b{font-family:var(--f-display);font-size:19px}
+.plist{display:flex;flex-direction:column;gap:8px;padding:0 14px 14px}
+.prow{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+.prow[aria-current="true"]{border-color:var(--accent);box-shadow:inset 4px 0 0 var(--accent)}
+.prow .pi{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 260px}.prow .pi b{font-size:15.5px;overflow-wrap:anywhere}.prow .pi small{color:var(--muted);font-size:12.5px}
+.prow .pa{display:flex;gap:6px;flex-wrap:wrap}.prow .tag{font-size:11.5px;color:var(--accent);font-weight:600}
+.pfoot{display:flex;gap:8px;flex-wrap:wrap;padding-top:4px}
 details.proj summary small{color:var(--muted);font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px 12px}
 .proj .grid{padding:0 14px 14px}
@@ -159,6 +165,11 @@ input:focus,select:focus,textarea:focus,button:focus-visible,summary:focus-visib
     <div class="brand"><h1>Bitácora de Perforaciones</h1><span>Registro de campo · perforaciones · apiques · geofísica</span></div>
     <span class="pill" id="status">Cargando…</span>
   </header>
+
+  <details class="proj" id="plist">
+    <summary><b>Proyectos</b><small id="plSum"></small></summary>
+    <div class="plist" id="plBody"></div>
+  </details>
 
   <details class="proj" id="proj">
     <summary><b>Datos del proyecto</b><small id="projSum"></small></summary>
@@ -429,19 +440,55 @@ function geoWarn(g){const w=[];if(g.tipo!=='sev'){const L=lenOf(g),D=distIF(g);i
 let saveT=null;
 const IDB={db:null,async open(){if(this.db)return this.db;this.db=await new Promise((res,rej)=>{const r=indexedDB.open('bitacora-perforaciones',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});return this.db},
   async get(k){const d=await this.open();return new Promise((res,rej)=>{const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})},
-  async set(k,v){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}};
+  async set(k,v){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})},
+  async del(k){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').delete(k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}};
+/* Lista de proyectos: cada proyecto se guarda en 'proy:<id>'; 'estado' guarda el abierto y 'proyectos' el índice */
+let IDX=[];
+const metaOf=d=>({id:d.pid,nombre:(d.pj&&d.pj.nombre)||'',ubicacion:(d.pj&&d.pj.ubicacion)||'',cliente:(d.pj&&d.pj.cliente)||'',
+  nP:(d.perfs||[]).filter(p=>!isA(p)).length,nA:(d.perfs||[]).filter(isA).length,nG:(d.geo||[]).length,updatedAt:d.updatedAt||0});
+function upIdx(){const m=metaOf(S);const i=IDX.findIndex(x=>x.id===S.pid);if(i<0)IDX.push(m);else IDX[i]=m}
+async function persist(){clearTimeout(saveT);upIdx();renderProjList();const snap=JSON.parse(JSON.stringify(S));
+  try{await IDB.set('estado',snap);await IDB.set('proy:'+S.pid,snap);await IDB.set('proyectos',IDX);setStatus('Guardado en este dispositivo','ok');return true}
+  catch(e){try{localStorage.setItem('bitacora-perforaciones',JSON.stringify(S));setStatus('Guardado solo el proyecto abierto: descarga un respaldo','local')}catch(e2){setStatus('No se pudo guardar: descarga un respaldo','local')}return false}}
+const plural=(k,s1,s2)=>`${k} ${k===1?s1:s2}`;
+function fmtFecha(t){if(!t)return'';const d=new Date(t);return d.toLocaleDateString('es-CO',{day:'2-digit',month:'short',year:'numeric'})+' '+d.toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'})}
+function renderProjList(){const b=document.getElementById('plBody');if(!b)return;const L=[...IDX].sort((a,c)=>(c.updatedAt||0)-(a.updatedAt||0));
+  document.getElementById('plSum').textContent=`${(S.pj.nombre||'Sin nombre')} · ${plural(IDX.length,'proyecto','proyectos')}`;
+  b.innerHTML=L.map(m=>{const on=m.id===S.pid;const sub=[m.ubicacion,m.cliente].filter(Boolean).join(' · ');
+    return`<div class="prow" aria-current="${on}"><div class="pi"><b>${esc(m.nombre||'Sin nombre')}${on?' <span class="tag">· abierto</span>':''}</b>${sub?`<small>${esc(sub)}</small>`:''}
+      <small>${plural(m.nP,'perforación','perforaciones')} · ${plural(m.nA,'apique o corte','apiques o cortes')} · ${plural(m.nG,'línea geofísica','líneas geofísicas')}${m.updatedAt?' · modificado '+esc(fmtFecha(m.updatedAt)):''}</small></div>
+      <div class="pa">${on?'':`<button class="btn sm" type="button" data-act="pOpen" data-id="${esc(m.id)}">Abrir</button>`}<button class="btn ghost sm" type="button" data-act="pDup" data-id="${esc(m.id)}">Duplicar</button><button class="btn ghost sm" type="button" data-act="pDel" data-id="${esc(m.id)}">Eliminar</button></div></div>`}).join('')+
+   `<div class="pfoot"><button class="btn" type="button" data-act="pNew">+ Nuevo proyecto</button><button class="btn ghost" type="button" data-act="pAll" ${IDX.length?'':'disabled'}>Respaldo de todos los proyectos</button></div>`}
+function blankProj(base){const pj=base||{};return{v:2,pid:uid(),pj:{empresa:pj.empresa||'',nombre:'',cliente:'',ubicacion:'',sistema:pj.sistema||'MAGNA-SIRGAS / Origen Nacional',responsable:pj.responsable||'',logos:(pj.logos||[]).map(l=>({...l}))},perfs:[],geo:[],updatedAt:Date.now()}}
+function opened(){cur=null;curA=null;curG=null;renderAll()}
+async function openProj(id){if(id===S.pid)return;await persist();let d=null;try{d=await IDB.get('proy:'+id)}catch(e){}
+  if(!d){toast('No encontré ese proyecto en este dispositivo');IDX=IDX.filter(x=>x.id!==id);renderProjList();return}
+  S=migrate(d);S.pid=id;opened();await persist();toast('Abierto: '+(S.pj.nombre||'Sin nombre'))}
+async function newProj(){await persist();S=blankProj(S.pj);opened();await persist();const pd=document.getElementById('proj');pd.open=true;const nm=document.getElementById('pj-nombre');nm&&nm.focus();toast('Proyecto nuevo. Escribe su nombre en Datos del proyecto.')}
+async function dupProj(id){await persist();let d=id===S.pid?S:null;if(!d){try{d=await IDB.get('proy:'+id)}catch(e){}}if(!d){toast('No encontré ese proyecto');return}
+  const c=JSON.parse(JSON.stringify(d));c.pid=uid();c.ejemplo=false;c.pj=c.pj||{};c.pj.nombre=(c.pj.nombre||'Sin nombre')+' (copia)';c.updatedAt=Date.now();
+  try{await IDB.set('proy:'+c.pid,c);IDX.push(metaOf(c));await IDB.set('proyectos',IDX)}catch(e){toast('No hubo espacio para la copia');return}renderProjList();toast('Copia creada: '+c.pj.nombre)}
+async function delProj(id){const m=IDX.find(x=>x.id===id);ask(`¿Eliminar el proyecto «${(m&&m.nombre)||'Sin nombre'}» con todas sus perforaciones, apiques, líneas y fotos? No se puede deshacer; si lo necesitas, descarga antes su respaldo.`,'Eliminar',async()=>{
+  try{await IDB.del('proy:'+id)}catch(e){}IDX=IDX.filter(x=>x.id!==id);
+  if(id===S.pid){const nx=[...IDX].sort((a,c)=>(c.updatedAt||0)-(a.updatedAt||0))[0];let d=null;if(nx){try{d=await IDB.get('proy:'+nx.id)}catch(e){}}
+    if(d){S=migrate(d);S.pid=nx.id}else S=blankProj(S.pj);opened()}
+  await persist();toast('Proyecto eliminado')})}
+async function backupAll(){await persist();const all=[];for(const m of IDX){let d=m.id===S.pid?S:null;if(!d){try{d=await IDB.get('proy:'+m.id)}catch(e){}}if(d)all.push(d)}
+  saveFile(`Respaldo_todos_los_proyectos_${new Date().toLocaleDateString('en-CA')}.json`,JSON.stringify({bitacora:'proyectos',v:4,proyectos:all},null,1))}
+function ask2(msg,a,b,fa,fb){const d=document.createElement('div');d.className='dlg';d.innerHTML=`<div class="box" role="dialog" aria-modal="true"><p>${esc(msg)}</p><div class="acts"><button class="btn ghost" data-c>Cancelar</button><button class="btn ghost" data-b>${esc(b)}</button><button class="btn" data-a>${esc(a)}</button></div></div>`;
+  document.body.appendChild(d);d.querySelector('[data-a]').focus();d.addEventListener('click',e=>{e.stopPropagation();const t=e.target;if(t===d||t.hasAttribute('data-c'))d.remove();else if(t.hasAttribute('data-a')){d.remove();fa()}else if(t.hasAttribute('data-b')){d.remove();fb()}})}
 function setStatus(t,c){const el=document.getElementById('status');el.textContent=t;el.className='pill '+(c||'')}
 function saveLocal(){}
-function save(){S.updatedAt=Date.now();if(S.ejemplo)S.ejemplo=false;clearTimeout(saveT);setStatus('Guardando…','busy');
-  saveT=setTimeout(async()=>{try{await IDB.set('estado',JSON.parse(JSON.stringify(S)));setStatus('Guardado en este dispositivo','ok')}
-   catch(e){try{localStorage.setItem('bitacora-perforaciones',JSON.stringify(S));setStatus('Guardado en este dispositivo','ok')}catch(e2){setStatus('No se pudo guardar: descarga un respaldo','local')}}},600)}
+function save(){S.updatedAt=Date.now();if(S.ejemplo)S.ejemplo=false;clearTimeout(saveT);setStatus('Guardando…','busy');saveT=setTimeout(persist,600)}
 async function boot(){let d=null;
   try{d=await IDB.get('estado')}catch(e){}
   if(!d){try{d=JSON.parse(localStorage.getItem('bitacora-perforaciones')||'null')}catch(e){}}
-  if(d&&d.perfs)S=migrate(d);renderAll();setStatus(d?'Guardado en este dispositivo':'Listo','ok');
+  if(d&&d.perfs)S=migrate(d);if(!S.pid)S.pid=uid();try{const ix=await IDB.get('proyectos');if(Array.isArray(ix))IDX=ix}catch(e){}
+  const known=IDX.some(x=>x.id===S.pid);renderAll();setStatus(d?'Guardado en este dispositivo':'Listo','ok');if(!known||!d)await persist();
+  window.addEventListener('pagehide',()=>{if(saveT)persist()});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&saveT)persist()});
   if(navigator.storage&&navigator.storage.persist){try{navigator.storage.persist()}catch(e){}}}
 /* ---------- Render ---------- */
-function renderAll(){const lp=kindList('perf'),la=kindList('apq');if(!lp.find(p=>p.id===cur))cur=lp[0]?.id||null;if(!la.find(p=>p.id===curA))curA=la[0]?.id||null;if(!S.geo.find(g=>g.id===curG))curG=S.geo[0]?.id||null;renderProj();renderTabs();renderChips();renderMain()}
+function renderAll(){renderProjList();const lp=kindList('perf'),la=kindList('apq');if(!lp.find(p=>p.id===cur))cur=lp[0]?.id||null;if(!la.find(p=>p.id===curA))curA=la[0]?.id||null;if(!S.geo.find(g=>g.id===curG))curG=S.geo[0]?.id||null;renderProj();renderTabs();renderChips();renderMain()}
 function renderLogos(){const L=S.pj.logos||[];document.getElementById('logoList').innerHTML=L.map((l,i)=>`<div class="logo"><img src="${l.data}" alt="Logo ${i+1}"><button class="x" type="button" data-del-logo="${i}" aria-label="Quitar logo ${i+1}">✕</button></div>`).join('');
   document.getElementById('b-logo').hidden=L.length>=3}
 function renderProj(){renderLogos();for(const k of Object.keys(S.pj)){if(k==='logos')continue;const el=document.getElementById('pj-'+k);if(el)el.value=S.pj[k]||''}
@@ -645,7 +692,7 @@ function setVal(id,v){const el=document.getElementById(id);if(el&&document.activ
 function afterCotaPerf(){const p=P();if(!p)return;setVal('p-cota',p.cota||'');const nt=document.getElementById('cotanote');if(nt)nt.textContent=cotaNote(p);renderPreview()}
 function afterCotaGeo(w){const g=G();if(!g)return;const o=g[w];setVal(`g${w}-z`,o.z||'');const nt=document.getElementById(`g${w}-note`);if(nt)nt.textContent=cotaNote(o);renderGeoPreview()}
 document.addEventListener('input',ev=>{const k=ev.target.dataset&&ev.target.dataset.k;if(!k)return;const v=ev.target.value;const [t,a,b]=k.split('.');
-  if(t==='pj'){S.pj[a]=v;document.getElementById('projSum').textContent=[S.pj.nombre,S.pj.ubicacion].filter(Boolean).join(' · ')||'Sin nombre';save();return}
+  if(t==='pj'){S.pj[a]=v;document.getElementById('projSum').textContent=[S.pj.nombre,S.pj.ubicacion].filter(Boolean).join(' · ')||'Sin nombre';if(a==='nombre'||a==='ubicacion'||a==='cliente'){upIdx();renderProjList()}save();return}
   if(t[0]==='g'){geoInput(t,a,b,v,ev.target);return}
   const p=P();if(!p)return;
   if(t==='p'&&a==='gps'){if(fromGps(p,v,'norte','este')){setVal('p-norte',p.norte);setVal('p-este',p.este);if(p.cotaSrc!=='manual'){p.cotaSrc='';document.getElementById('cotanote').textContent=cotaNote(p)}scheduleCota(p,'cota',afterCotaPerf)}document.getElementById('gpsnote').textContent=gpsNote(v);save();return}
@@ -702,9 +749,14 @@ document.addEventListener('click',async ev=>{const t=ev.target.closest('button')
      estratos:[{id:uid(),desde:'0',hasta:'0.30',mat:'organico',ach:'',col:'',uscs:'OL',desc:'',color:'',hum:'',con:''}],muestras:[],ensayos:[]};S.perfs.push(na);curA=na.id;renderTabs();renderChips();renderMain();save();return}
     const num=kindList('perf').length+1;const np={id:uid(),codigo:'P-'+num,fecha:new Date().toISOString().slice(0,10),norte:'',este:'',gps:'',lat:null,lon:null,cota:'',cotaSrc:'',metodo:p?p.metodo:'',nf:'',responsable:'',obs:'',
      estratos:[{id:uid(),desde:'0',hasta:'0.30',mat:'organico',ach:'',col:'',uscs:'OL',desc:'',color:'',hum:'',con:''}],muestras:[]};S.perfs.push(np);cur=np.id;tab='perf';renderTabs();renderChips();renderMain();save();return}
-  case'ej':S=ejemplo();cur=null;curA=null;curG=null;renderAll();saveLocal();save();
+  case'ej':{const pid=S.pid;S=ejemplo();S.pid=pid}cur=null;curA=null;curG=null;renderAll();saveLocal();save();
     for(const q of S.perfs){await autoCota(q,'cota',false)}for(const l of S.geo){fromGps(l.ini,l.ini.gps,'n','e');fromGps(l.fin,l.fin.gps,'n','e');await autoCota(l.ini,'z');await autoCota(l.fin,'z');genPts(l);await cotasPts(l)}
     for(const q of S.perfs){if(q.lat!=null){const r=toCTM12(q.lat,q.lon);q.norte=r.N.toFixed(2);q.este=r.E.toFixed(2)}}renderAll();saveLocal();save();return;
+  case'pNew':newProj();return;
+  case'pOpen':openProj(t.dataset.id);return;
+  case'pDup':dupProj(t.dataset.id);return;
+  case'pDel':delProj(t.dataset.id);return;
+  case'pAll':backupAll();return;
   case'addE':{const last=p.estratos[p.estratos.length-1];const d=last?last.hasta:'0';const h=isNaN(n(d))?'':(n(d)+0.5).toFixed(2);
      p.estratos.push({id:uid(),desde:d,hasta:h,mat:last?last.mat:'limo',ach:'',col:'',uscs:last?last.uscs:'',desc:'',color:'',hum:last?last.hum:'',con:''});renderMain();save();
      const ly=document.getElementById('ly-'+p.estratos[p.estratos.length-1].id);ly&&ly.scrollIntoView({block:'center'});return}
@@ -750,10 +802,17 @@ function genPts(g){const k=n(g.n),s=n(g.esp);if(isNaN(k)||k<2||isNaN(s)||s<=0){t
 async function cotasPts(g){let k=0;const far=[];for(const q of g.pts){const E=n(q.e),Nn=n(q.n);if(!validEN(E,Nn))continue;const ll=fromCTM12(E,Nn);if(!demCovers(ll[0],ll[1])){far.push([q,ll]);continue}try{const z=await elevAt(ll[0],ll[1]);if(z!=null){q.z=z.toFixed(1);k++}}catch(e){break}}
   if(far.length){try{const zs=await elevApi(far.map(f=>f[1]));far.forEach((f,i)=>{if(zs[i]!=null){f[0].z=(+zs[i]).toFixed(1);k++}})}catch(e){}}
   if(k&&g.ini&&g.ini.cotaSrc!=='manual'&&g.pts[0]?.z){g.ini.z=g.pts[0].z;g.ini.cotaSrc='auto'}if(k&&g.fin&&g.fin.cotaSrc!=='manual'&&g.pts.length&&!isNaN(distIF(g))){g.fin.z=g.pts[g.pts.length-1].z;g.fin.cotaSrc='auto'}return k}
-document.getElementById('f-imp').addEventListener('change',ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d||!Array.isArray(d.perfs))throw 0;
-   const nA=d.perfs.filter(isA).length;ask(`El respaldo tiene ${d.perfs.length-nA} perforaciones, ${nA} apiques o cortes y ${(d.geo||[]).length} líneas geofísicas, y reemplaza los datos actuales.`,'Reemplazar',async()=>{S=migrate(d);S.ejemplo=false;cur=null;curA=null;curG=null;
-     for(const p of S.perfs){if(p.lat==null){if(p.gps)fromGps(p,p.gps,'norte','este');else fromEN(p,'norte','este')}}renderAll();save();toast('Respaldo importado')})}
-  catch(e){toast('Ese archivo no es un respaldo de esta bitácora')}ev.target.value=''};r.readAsText(f)});
+document.getElementById('f-imp').addEventListener('change',ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{let d;try{d=JSON.parse(r.result)}catch(e){d=null}ev.target.value='';
+  const fix=x=>{const c=migrate(x);c.ejemplo=false;for(const p of c.perfs){if(p.lat==null){if(p.gps)fromGps(p,p.gps,'norte','este');else fromEN(p,'norte','este')}}return c};
+  if(d&&Array.isArray(d.proyectos)){const list=d.proyectos.filter(x=>x&&Array.isArray(x.perfs));if(!list.length){toast('Ese respaldo no trae proyectos');return}
+    ask(`El respaldo trae ${plural(list.length,'proyecto','proyectos')}. Se agregan a tu lista sin borrar los que ya tienes.`,'Agregar',async()=>{await persist();let k=0;
+      for(const x of list){const c=fix(x);c.pid=uid();try{await IDB.set('proy:'+c.pid,c);IDX.push(metaOf(c));k++}catch(e){toast('Se llenó el espacio del dispositivo');break}}
+      try{await IDB.set('proyectos',IDX)}catch(e){}renderProjList();toast(`${plural(k,'proyecto agregado','proyectos agregados')} a la lista`)});return}
+  if(!d||!Array.isArray(d.perfs)){toast('Ese archivo no es un respaldo de esta bitácora');return}
+  const nA=d.perfs.filter(isA).length;const nm=(d.pj&&d.pj.nombre)||'Sin nombre';
+  ask2(`El respaldo «${nm}» tiene ${plural(d.perfs.length-nA,'perforación','perforaciones')}, ${plural(nA,'apique o corte','apiques o cortes')} y ${plural((d.geo||[]).length,'línea geofísica','líneas geofísicas')}. ¿Lo agrego como proyecto nuevo o reemplazo el proyecto abierto?`,'Agregar como nuevo','Reemplazar el abierto',
+    async()=>{await persist();S=fix(d);S.pid=uid();opened();await persist();toast('Respaldo agregado como proyecto nuevo')},
+    ()=>{const pid=S.pid;S=fix(d);S.pid=pid;opened();save();toast('Respaldo importado en el proyecto abierto')})};r.readAsText(f)});
 document.getElementById('f-logo').addEventListener('change',ev=>{const f=ev.target.files[0];ev.target.value='';if(!f)return;const url=URL.createObjectURL(f);const img=new Image();
   img.onload=()=>{const sc=Math.min(1,180/img.height,640/img.width);const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);
     c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);S.pj.logos=S.pj.logos||[];S.pj.logos.push({data:c.toDataURL('image/png'),w:c.width,h:c.height});renderLogos();save();toast('Logo agregado al informe')};
