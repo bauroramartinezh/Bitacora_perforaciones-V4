@@ -12,6 +12,8 @@ Aplicación web para el registro de campo de perforaciones de suelo, apiques, co
 - Tomografía eléctrica (ERT), sondeo eléctrico vertical (SEV), refracción sísmica y MASW, con coordenadas de electrodos, geófonos y disparos.
 - Informe PDF por perforación, por apique o corte, por línea o del proyecto completo, con plano de localización.
 
+Empresa del informe: **BAB S.A.S** y **OMEGA S.A.S** vienen incluidas con su logo; se escoge con un toque en Datos del proyecto y el PDF sale con su encabezado. Con **Otra empresa** se escribe el nombre, se agrega el logo y se puede guardar en la lista para usarla en otros proyectos.
+
 Lista de proyectos: cada dispositivo guarda varios proyectos; desde el panel **Proyectos** se crean, abren, duplican y eliminan, y se descarga el respaldo de todos.
 
 Los datos se guardan en el navegador de cada dispositivo. Para pasarlos a otro equipo usa **Respaldo** (del proyecto abierto) o **Respaldo de todos los proyectos**, y luego **Importar**: un respaldo se puede agregar como proyecto nuevo o reemplazar el abierto.
