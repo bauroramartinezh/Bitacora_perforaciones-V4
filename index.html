@@ -858,14 +858,22 @@ async function saveFile(name,data){try{const type=name.endsWith('.pdf')?'applica
 function pdfG(doc){return{line:(a,b,c,d)=>doc.line(a,b,c,d),dot:(x,y,r)=>doc.circle(x,y,r,'F'),circ:(x,y,r)=>doc.circle(x,y,r,'S')}}
 const ACC=[31,94,87],INK=[30,34,31],GR=[110,116,112],WAT=[47,111,173],OCH=[169,122,31],WRN=[180,73,43];
 const M0=12,WP=186;
-function header(doc,right,big){const M=M0,W=WP;const logos=S.pj.logos||[];
+/* texto que cabe en un ancho: reduce la letra hasta un mínimo y luego recorta con … */
+function fitTxt(doc,t,maxW,size,minSize){t=String(t||'');let fs=size;doc.setFontSize(fs);while(fs>minSize&&doc.getTextWidth(t)>maxW){fs-=.5;doc.setFontSize(fs)}
+  if(doc.getTextWidth(t)>maxW){while(t.length>1&&doc.getTextWidth(t+'…')>maxW)t=t.slice(0,-1);t=t.trimEnd()+'…'}return t}
+function header(doc,right,big){const M=M0,W=WP;const logos=S.pj.logos||[];const proy=(S.pj.nombre||'').trim();
   if(logos.length){let lx=M;for(const lg of logos){let h=13,w=h*lg.w/lg.h;if(w>48){w=48;h=w*lg.h/lg.w}if(lx+w>M+108)break;try{doc.addImage(lg.data,'PNG',lx,10+(13-h)/2,w,h)}catch(e){}lx+=w+5}
-    doc.setTextColor(...ACC);doc.setFont('helvetica','normal');doc.setFontSize(7.5);doc.text((S.pj.empresa||'').slice(0,60),M+W,13.5,{align:'right'});
-    doc.setFont('helvetica','bold');doc.setFontSize(10.5);doc.text(right,M+W,18.8,{align:'right'});if(big){doc.setFontSize(14);doc.text(big,M+W,24.6,{align:'right'})}
+    const avail=M+W-Math.max(lx,M+40)-2;
+    doc.setTextColor(...ACC);doc.setFont('helvetica','normal');doc.text(fitTxt(doc,S.pj.empresa||'',avail,7.5,6),M+W,12.4,{align:'right'});
+    if(proy){doc.setFont('helvetica','bold');doc.setTextColor(...INK);doc.text(fitTxt(doc,proy,avail,10,7),M+W,17.6,{align:'right'})}
+    doc.setTextColor(...ACC);doc.setFont('helvetica','bold');let cw=0;if(big){doc.setFontSize(13);cw=doc.getTextWidth(big)+3;doc.text(big,M+W,24.4,{align:'right'})}
+    doc.text(fitTxt(doc,right,avail-cw,10,7.5),M+W-cw,24.4,{align:'right'});
     doc.setDrawColor(...ACC);doc.setLineWidth(.8);doc.line(M,26.4,M+W,26.4);doc.setTextColor(...INK);return}
   doc.setFillColor(...ACC);doc.rect(M,10,W,15,'F');doc.setTextColor(255,255,255);
-  doc.setFont('helvetica','normal');doc.setFontSize(8);doc.text((S.pj.empresa||'').slice(0,90),M+3,15.5);
-  doc.setFont('helvetica','bold');doc.setFontSize(11.5);doc.text(right,M+3,22);if(big){doc.setFontSize(18);doc.text(big,M+W-3,21.5,{align:'right'})}doc.setTextColor(...INK)}
+  doc.setFont('helvetica','normal');doc.text(fitTxt(doc,S.pj.empresa||'',W*.55,8,6.5),M+3,15.5);
+  doc.setFont('helvetica','bold');doc.text(fitTxt(doc,right,W*.55,11.5,8),M+3,22);
+  if(big){doc.setFontSize(16);doc.text(big,M+W-3,22,{align:'right'})}
+  if(proy){doc.setFont('helvetica','bold');doc.text(fitTxt(doc,proy,W*.4,big?8.5:10,7),M+W-3,big?15.5:19,{align:'right'})}doc.setTextColor(...INK)}
 function cell(doc,x,y,w,h,lab,val){doc.setDrawColor(...GR);doc.setLineWidth(.2);doc.rect(x,y,w,h);doc.setFont('helvetica','normal');doc.setFontSize(5.8);doc.setTextColor(...GR);doc.text(lab.toUpperCase(),x+1.5,y+3);
   doc.setTextColor(...INK);doc.setFontSize(7.8);const L=doc.splitTextToSize(String(val||'—'),w-3).slice(0,2);doc.text(L,x+1.5,y+6.6)}
 function patternBoxPdf(doc,fill,pat,x,y,w,h,s){doc.setFillColor(...hex2rgb(fill));doc.rect(x,y,w,h,'F');const ink=hex2rgb(inkOn(fill));doc.setDrawColor(...ink);doc.setFillColor(...ink);doc.setLineWidth(.13);drawPattern(pdfG(doc),pat,x,y,w,h,s)}
